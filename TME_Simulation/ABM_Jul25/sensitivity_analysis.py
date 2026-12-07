@@ -81,7 +81,7 @@ PARAM_SPECS = [
     ('TCD8_div_limit_effector',        'centered', 1.0, 2, 20, True),   # ABC prior (2-16)
     ('TCD8_div_limit_memory',          'centered', 1.0, 1, 10, True),
 
-    ('k_TCR_activation',               'log10', -6, -4, None, None, False),     # ABC prior
+    ('k_TCR_activation',               'log10', -6, -4, None, None, False),     # was ABC prior; fixed at 10^-5.13 in ABC (12.7.26)
     ('k_cytokine_CD8',                 'centered', 1.0, 0.0, None, False),
 
     ('k_hill_MDSC_TCD8',               'centered', 1.0, 1, 6, True),
@@ -116,12 +116,12 @@ PARAM_SPECS = [
 
     # --- Recruitment ---
     ('k_TCD8_rec',                     'log10', -8, -5, None, None, False),     # ABC prior
-    ('k_TCD4_rec',                     'log10', -7.5, -5.5, None, None, False), # ABC prior
+    ('k_TCD4_rec',                     'log10', -7.5, -5, None, None, False),   # ABC prior
     ('k_MDSC_rec_base',                'centered', 1.0, 0.0, None, False),
     ('k_MDSC_rec_max',                 'centered', 1.0, 0.0, None, False),
     ('k_Mac_rec',                      'log10', -10, -8, None, None, False),    # ABC prior
 
-    ('M1_M2_rec_ratio',                'explicit', 1.0, 2.0, None, None, False), # ABC prior (old hi_clip=1.0 capped a ratio)
+    ('M1_M2_rec_ratio',                'explicit', 0.5, 1.5, None, None, False), # ABC prior (old hi_clip=1.0 capped a ratio)
 
     # --- PD1 / PDL1 ---
     ('PDL1_baseline_mean',             'explicit', 0.0, 1.0, 0.0, 1.0, False),  # was ABC prior; fixed at default since antigen SA
@@ -135,13 +135,13 @@ PARAM_SPECS = [
     ('k_exhaustion_recovery',          'centered', 1.0, 0.0, None, False),
     ('w_TCR_exhaustion',               'explicit', 0.0, 3.0, None, None, False), # 1 = antigen and PD-1·PD-L1 weighted equally
     ('terminal_kill_factor',           'explicit', 0.05, 1.0, None, None, False),
-    ('k_terminal_commit',              'log10', -6.5, -4.9, None, None, False),  # ABC prior (mean ~37 d to 1 d as progenitor-exhausted)
+    ('k_terminal_commit',              'log10', -7, -4.9, None, None, False),    # ABC prior (mean ~116 d to 1 d as progenitor-exhausted)
 
     # Non-overlapping, as in the ABC prior, so eff < term in every sample
     ('exhaustion_threshold_eff',       'explicit', 0.1, 0.35, 0.05, 0.95, False), # ABC prior
     ('exhaustion_threshold_term',      'explicit', 0.4, 0.8, 0.05, 0.95, False),  # ABC prior
 
-    ('how_exhausted',                  'explicit', 0.6, 1.0, 0.0, 1.0, False),   # ABC prior
+    ('how_exhausted',                  'explicit', 0.6, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0.82 in ABC (12.7.26)
 
     # --- Established-tumor initial conditions ---
     ('f_CD8_init_exhausted',           'explicit', 0.0, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0.5 in ABC
