@@ -22,6 +22,9 @@ import matplotlib.pyplot as plt
 import pyabc
 from pyabc.visualization import (plot_epsilons, plot_effective_sample_sizes,
                                  plot_acceptance_rates_trajectory, plot_kde_matrix_highlevel)
+import logging
+for _h in logging.getLogger("ABC").handlers:   # timestamp pyabc log lines ("t: N, eps" = generation start)
+    _h.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s: %(message)s", "%Y-%m-%d %H:%M:%S"))
 
 import random
 import numpy as np
@@ -33,10 +36,10 @@ from ABM_Jul25.scenarios import DEFAULT_SCENARIOS
 
 # ---------------------------------------------------------------- settings
 DATA = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/Bassez_counts/observed_fractions.csv"
-OUT = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/SCM_results"   
+OUT = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/121126_run"   # new folder; rename to the date the next run is set up
 PRIOR_CHECK_ONLY = os.environ.get("PRIOR_CHECK_ONLY") == "1"   # 1 -> run only the prior predictive check, skip ABC
 POP_SIZE = 1000               # particles per generation
-MAX_GENERATIONS = 12
+MAX_GENERATIONS = 12           # per fresh run (on resume pyabc counts these as extra generations)
 # MIN_EPSILON = 0.02
 MIN_ACCEPTANCE = 0.01         # stop if acceptance rate falls below this
 MAX_SIMS = 50000              # hard cap on ABM runs per patient
@@ -56,34 +59,35 @@ KEYS = ["Cancer_cells", "M1_like", "M2_like", "CD8_Effector", "CD8_Exhausted",
 # k_PD1_upregulation (ST at noise floor) were swapped for TCD4_Treg_frac and TCD8_div_limit_effector.
 
 PRIOR = {
-    "how_exhausted": (0.6, 1),
     "log10_k_TCD8_rec": (-8, -5),
-    "log10_k_TCD4_rec": (-7.5, -5.5),   # shifted from (-8,-6): 9p posterior dense at -6, nothing below -7.2
-    "log10_k_TCR_activation": (-6, -4),
-    "TCD4_Treg_frac": (0, 0.5),        # SA: main driver of CD4_Treg (ST 0.38); widened from 0.4 (9p posterior cut off at 0.4)
+    "log10_k_TCD4_rec": (-7.5, -5),         # upper from -5.5 (12.5.26 posterior: 16% weight at upper bound); was (-8,-6) before 9p
+    "TCD4_Treg_frac": (0, 0.5),             # SA: main driver of CD4_Treg (ST 0.38); widened from 0.4 (9p posterior cut off at 0.4)
     "log10_k_PD1_signaling": (-7, -4),
-    "log10_k_TCD8_killing": (-7, -4.5),    # lower bound from -6.5 (progenitor-exhausted cells keep killing); CD8 kill rate per attempt (default 1.16e-5 /s = 1/day, log10 -4.94)
-    "log10_k_terminal_commit": (-6.5, -4.9),  # progenitor-exhausted -> terminal; mean ~37 d to 1 d (default 5 d, log10 -5.64); widened from -6.1 (progex prior check leaned slow)
+    "log10_k_TCD8_killing": (-7, -4.5),     # back in 12.8.26: treatment acts by relieving PD-1 suppression of killing; flat in 12.7.26 posterior
+    "log10_k_terminal_commit": (-7, -4.9),  # progenitor-exhausted -> terminal; mean ~116 d to 1 d (default 5 d, log10 -5.64); lower from -6.5 (12.5.26: 22% weight in slowest 10%)
+    "M1_M2_rec_ratio": (0.5, 1.5),          # new: SA ST 0.10 on M2; also sets initial Mac polarization (default 1.3; BIOKEY_1 M1:M2 = 0.94)
+    "N_Mac_init": (20, 80),                 # new 12.8.26: total Mac stuck at ~35/850 = 0.042 (obs 0.065, ~55 cells); not in SA (k_Mac_rec SA range negligible)
+    "N_tumor_init": (50, 600),              # new 12.8.26: patient-specific initial tumor (same range for all patients; 600 needed for cold tumors in the 12/6 init-count test)
 }
 # Cut from 17 to 9 (17-param run: ESS 1000 -> 91 -> 11, posterior ~ prior). Dropped, at params.py defaults:
-# M1_M2_rec_ratio, TCD8_moveProb, TCD8_div_limit_effector, TCD4_death_rate, MDSC_supp_max, f_CD4_init_diff.
-# stemGrowthRate and k_Mac_rec defaults lie outside their former priors -> fixed at prior midpoints below.
+# (M1_M2_rec_ratio back in PRIOR since 12.7.26) TCD8_moveProb, TCD8_div_limit_effector, TCD4_death_rate, MDSC_supp_max, f_CD4_init_diff.
+# stemGrowthRate and k_Mac_rec defaults lie outside their former priors -> fixed at prior midpoints below (stemGrowthRate tried free in 120826_priorcheck; fixed again because it trades off with N_tumor_init).
 # progex prior check: cd8_commitment_delay dropped (weak effect, flat 9p posterior) -> params.py default 5 d.
 
 # Parameters dropped from PRIOR whose params.py default lies outside the range the ABC explored:
 # fixed at the earlier BIOKEY_1 posterior median instead (log10 = -6.98; default 1e-5).
 FIXED = {
+    "how_exhausted": 0.82,                  # 12.5.26 posterior median; flat posterior, SA ST at noise floor
+    "k_TCR_activation": 10 ** -5.13,        # 12.5.26 posterior median; flat posterior, SA only affects naive fractions
     "k_PDL1_upregulation": 10 ** -6.98,
-    "f_CD8_init_exhausted": 0.5,   # swapped out for f_CD8_rec_primed; never shifted tumor persistence or exhaustion much
-    "f_CD8_rec_primed": 0.0,       # primed recruits did not break the CD8/tumor coupling in testing; off
-    "CancerCell_stemGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; default log10 -5.66
+    "f_CD8_init_exhausted": 0.5,               # swapped out for f_CD8_rec_primed; never shifted tumor persistence or exhaustion much
+    "f_CD8_rec_primed": 0.0,                   # primed recruits did not break the CD8/tumor coupling in testing; off
+    "CancerCell_stemGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; default log10 -5.66; shared across patients
     "CancerCell_progGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; fixed after 9p run (flat posterior, no output effect: progenitors divide <1x in 25 d)
     "k_Mac_rec": 10 ** -9,                     # former prior (-10,-8) midpoint; default log10 -6.6
     # Initial counts fixed at the midpoints of their former prior ranges (barely narrowed in the 20-param run)
-    "N_tumor_init": 120,
     "N_CD8_init": 25,
     "N_CD4_init": 55,
-    "N_Mac_init": 35,
     "N_MDSC_init": 20,
 }
 
@@ -294,6 +298,34 @@ def weighted_median(x, w):
     return x[order][np.searchsorted(cum, 0.5)]
 
 
+def plot_prior_correlations(d):
+    """Spearman rho of each prior parameter with each output (and the Hellinger distance to the patient),
+    from d/prior_predictive_simulations.csv; saves d/prior_correlations.png and .csv."""
+    sims = pd.read_csv(os.path.join(d, "prior_predictive_simulations.csv"))
+    obs = pd.read_csv(os.path.join(d, "prior_predictive_summary.csv"), index_col=0)["observed"]
+    sims["Hellinger"] = np.sqrt(0.5 * ((np.sqrt(sims[KEYS].clip(lower=0)) - np.sqrt(obs[KEYS])) ** 2).sum(axis=1))
+    pars = [c for c in sims.columns if c.startswith("par_")]
+    rho = sims[pars + KEYS + ["Hellinger"]].corr(method="spearman").loc[pars, KEYS + ["Hellinger"]]
+    rho.index = [c[4:] for c in pars]
+    rho.to_csv(os.path.join(d, "prior_correlations.csv"))
+    fig, ax = plt.subplots(figsize=(1.0 * rho.shape[1] + 3, 0.5 * rho.shape[0] + 2))
+    im = ax.imshow(rho.values, cmap="RdBu_r", vmin=-1, vmax=1, aspect="auto")
+    for i in range(rho.shape[0]):
+        for j in range(rho.shape[1]):
+            v = rho.values[i, j]
+            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=8,
+                    fontweight="bold" if abs(v) >= 0.2 else "normal", color="white" if abs(v) >= 0.6 else "black")
+    ax.axvline(len(KEYS) - 0.5, color="k", lw=1)     # separates outputs from the Hellinger column
+    ax.set_xticks(range(rho.shape[1]), rho.columns, rotation=45, ha="right")
+    ax.set_yticks(range(rho.shape[0]), rho.index)
+    ax.set_title(f"Prior check: Spearman rho, parameter vs output (n={len(sims)}; bold |rho|>=0.2)\n"
+                 "Hellinger < 0: higher parameter -> closer to patient", fontsize=10)
+    fig.colorbar(im, ax=ax, shrink=0.8, label="Spearman rho")
+    fig.tight_layout()
+    fig.savefig(os.path.join(d, "prior_correlations.png"), dpi=150)
+    plt.close(fig)
+
+
 def prior_predictive_check(obs, d):
     """Simulate from the prior; flag observed values outside the range the model can produce."""
     out = os.path.join(d, "prior_predictive_summary.csv")
@@ -312,6 +344,7 @@ def prior_predictive_check(obs, d):
     summary["inside_90"] = (summary.observed >= summary.q05) & (summary.observed <= summary.q95)
     summary.to_csv(out)
     print("Prior predictive check:\n", summary, flush=True)
+    plot_prior_correlations(d)
     bad = summary.index[~summary.reachable].tolist()
     if bad:
         print(f"WARNING: observed values outside all {len(sims)} prior simulations: {bad}. "

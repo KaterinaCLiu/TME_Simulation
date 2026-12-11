@@ -811,7 +811,9 @@ def plot_sensitivity_heatmap(
         all_indices,
         output_dir='sensitivity_results',
         index_type='ST',
-        stat_type=None):
+        stat_type=None,
+        min_index=0.1,
+        row_filter='max'):
     """
     Heatmap of Sobol total-order indices across all summary statistics.
     Rows = parameters, Columns = summary statistics.
@@ -834,27 +836,51 @@ def plot_sensitivity_heatmap(
     matrix = np.zeros((n_params, len(stats_with_data)))
     for j, stat in enumerate(stats_with_data):
         matrix[:, j] = all_indices[stat][index_type]
+    matrix = np.clip(np.nan_to_num(matrix), 0, 1)  # S1 can come out slightly negative
 
-    fig, ax = plt.subplots(figsize=(max(10, len(stats_with_data)*1.5),
-                                    max(12, n_params*0.4)))
+    # Keep only parameters that matter, strongest first.
+    # row_filter='max': index >= min_index for at least one statistic;
+    # row_filter='mean': index averaged across statistics >= min_index.
+    names = np.array(problem['names'])
+    row_max = matrix.mean(axis=1) if row_filter == 'mean' else matrix.max(axis=1)
+    keep = np.where(row_max >= min_index)[0]
+    keep = keep[np.argsort(-row_max[keep])]
+    n_dropped = n_params - len(keep)
+    matrix, names = matrix[keep], names[keep]
+
+    # Short column labels: "cd8_effector_fraction_mean" -> "cd8 effector"
+    col_labels = [s.replace('_fraction', '').rsplit('_', 1)[0].replace('_', ' ')
+                  for s in stats_with_data]
+
+    fig, ax = plt.subplots(figsize=(1.1 * len(stats_with_data) + 4,
+                                    0.45 * len(keep) + 2.5))
     im = ax.imshow(matrix, aspect='auto', cmap='YlOrRd', vmin=0, vmax=1)
-    plt.colorbar(im, ax=ax, label=f'Sobol {index_type} index')
+    plt.colorbar(im, ax=ax, label=f'Sobol {index_type} index', shrink=0.8)
 
     ax.set_xticks(range(len(stats_with_data)))
-    ax.set_xticklabels(stats_with_data, rotation=45, ha='right', fontsize=9)
-    ax.set_yticks(range(n_params))
-    ax.set_yticklabels(problem['names'], fontsize=8)
-    ax.set_title(f'Sobol {index_type} Sensitivity Indices\n'
-                 f'(Rows = parameters, Columns = summary statistics)',
-                 fontsize=11, pad=15)
+    ax.set_xticklabels(col_labels, rotation=40, ha='left', fontsize=11)
+    ax.xaxis.tick_top()
+    ax.set_yticks(range(len(keep)))
+    ax.set_yticklabels(names, fontsize=11)
+    # Light grid between cells
+    ax.set_xticks(np.arange(-.5, len(stats_with_data)), minor=True)
+    ax.set_yticks(np.arange(-.5, len(keep)), minor=True)
+    ax.grid(which='minor', color='white', linewidth=1)
+    ax.tick_params(which='minor', length=0)
+    ax.set_title(f'Sobol {index_type} ({stat_type or "all"} of each output)', fontsize=13, pad=12)
+    dropped_rule = ('averaged across outputs' if row_filter == 'mean'
+                    else 'for every output')
+    ax.text(0, -0.02, f'{n_dropped} parameters with {index_type} < {min_index} '
+            f'{dropped_rule} not shown', transform=ax.transAxes,
+            va='top', fontsize=9, color='gray')
 
     # Annotate cells above threshold
-    for i in range(n_params):
+    for i in range(len(keep)):
         for j in range(len(stats_with_data)):
             val = matrix[i, j]
-            if val > 0.1:
+            if val >= min_index:
                 ax.text(j, i, f'{val:.2f}', ha='center', va='center',
-                        fontsize=6, color='black' if val < 0.6 else 'white')
+                        fontsize=9, color='black' if val < 0.6 else 'white')
 
     plt.tight_layout()
     suffix = f"_{stat_type}" if stat_type else ""

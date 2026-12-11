@@ -35,3 +35,7 @@
 **/*.out
 **/*.Rmd
 **/*.css
+
+# notes and handoffs (not tracked)
+**/*.md
+!README.md
