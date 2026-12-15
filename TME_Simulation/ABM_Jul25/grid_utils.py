@@ -91,7 +91,7 @@ def update_diffusion(
     consumption_map: np.ndarray,
     D: float,
     decay: float,
-    dt: float = P.delta_t
+    dt: float = P.delta_t_diffusion
     ) -> np.ndarray:
     """
     Perform a single‐time‐step Euler update of the field array using:
@@ -107,17 +107,17 @@ def update_diffusion(
     
     # 1) Compute Laplacian (∇2C)
     lap = laplacian(field)
+
+    # Apply diffusion + source first, scaled
+    field = field + dt * (D * lap + secretion_map - consumption_map)
+
+    # Then apply decay exactly (not linearized)
+    field *= np.exp(-decay * dt)
+
+    # Enforce non-negativity
+    field[field < 0] = 0.0
     
-    # 2) Compute ∂C/∂t = D * lap − decay * field + secretion_map - consumption_map
-    dCdt = D * lap - decay * field + secretion_map - consumption_map
-    
-    # 3) Euler step: C(t + dt) = C(t) + dt * dC/dt
-    new_field = field + dt * dCdt
-    
-    # 4) Enforce non‐negativity
-    new_field[new_field < 0] = 0.0
-    
-    return new_field
+    return field
 
 def update_diffusion_over_timestep(
     field: np.ndarray,
@@ -125,17 +125,30 @@ def update_diffusion_over_timestep(
     consumption_map: np.ndarray,
     D: float,
     decay: float,
-    dt: float = P.delta_t,
+    dt: float = P.delta_t_diffusion,
     dT: float = P.timestep
     ) -> np.ndarray:
     """
     Advance `field` forward by macro-time-step `dT` seconds, using repeated calls
     to update_diffusion(...) with a micro‐time‐step of `dt`.
     """
-    
-    n_steps = int(dT / dt)
-    
+
+    dt = min(dt, 0.2 / D) # calculates a smaller time step if the diffusion is too fast for the default dt = 1
+    n_steps = int(np.ceil(dT / dt))
+    dt = dT / n_steps
+
+    # Convert the secretion and consumption maps from total mass over dT to rates per second
+    source_rate = secretion_map / dT
+    sink_rate = consumption_map / dT
+
     # Perform that many Euler‐march diffusion updates
     for _ in range(n_steps):
-        field = update_diffusion(field, secretion_map, consumption_map, D, decay, dt)
+        field = update_diffusion(
+            field,
+            secretion_map=source_rate,
+            consumption_map=sink_rate,
+            D=D,
+            decay=decay,
+            dt=dt,
+        )
     return field

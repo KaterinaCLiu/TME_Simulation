@@ -1,14 +1,17 @@
 # Git Ignore
 
-
 # macOS
 .DS_Store
 *.zip
 
-
 # outputs
-simulation_ouput/
+**/simulation_output/
+**/sensitivity_results*/
+**/logs*/
+**/sensitivity_analysis_archive/
 
+# jupyter notebook checkpoints
+**/.ipynb_checkpoints/
 
 # python cache
 **/__pycache__/
@@ -17,4 +20,22 @@ simulation_ouput/
 # any images
 **/*.png
 
+# any slurm outputs
+**/slurm-*.out
 
+
+**/scenarios.py
+
+# ABM Validation files
+**/*_run
+**/SCM_results
+**/SCM*
+**/Bassez_counts
+**/*.ipynb
+**/*.out
+**/*.Rmd
+**/*.css
+
+# notes and handoffs (not tracked)
+**/*.md
+!README.md
