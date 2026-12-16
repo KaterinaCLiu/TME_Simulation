@@ -27,7 +27,7 @@ N_CHUNKS=100
 N_REPLICATES=5
 
 # Where all outputs (samples, chunks, checkpoint, plots, CSVs) are written.
-OUTPUT_DIR=/athena/cayuga_0014/scratch/kch4018/abm-files/TME_Simulation/ABM_Jul25/sensitivity_results
+OUTPUT_DIR=/athena/cayuga_0014/scratch/kch4018/abm-files/TME_Simulation/ABM_Jul25/sensitivity_results_121326   # 12/13 cohort-range SA; 12/6 results in sensitivity_analysis_archive/120626_sensitivity_results
 
 # Seed for the Saltelli sampler itself (not the ABM's internal replicate
 # seeds, which are derived per-sample inside run_abm()).

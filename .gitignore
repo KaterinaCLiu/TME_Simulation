@@ -35,7 +35,14 @@
 **/*.out
 **/*.Rmd
 **/*.css
+**/*_priorcheck
+**/*_cohortcheck*
 
 # notes and handoffs (not tracked)
 **/*.md
 !README.md
+
+# copied pipeline figures; regenerate with thesis/figures/collect_figures.sh
+thesis/figures/collected/
+
+**/.sobol_tmp

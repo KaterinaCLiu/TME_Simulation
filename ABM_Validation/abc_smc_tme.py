@@ -36,7 +36,7 @@ from ABM_Jul25.scenarios import DEFAULT_SCENARIOS
 
 # ---------------------------------------------------------------- settings
 DATA = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/Bassez_counts/observed_fractions.csv"
-OUT = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/121126_run"   # new folder; rename to the date the next run is set up
+OUT = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/121526_run"   # per-patient ABC, 12 patients (--array=0-11%3) on the check 5 config: 10 per-patient, 4 shared fixed
 PRIOR_CHECK_ONLY = os.environ.get("PRIOR_CHECK_ONLY") == "1"   # 1 -> run only the prior predictive check, skip ABC
 POP_SIZE = 1000               # particles per generation
 MAX_GENERATIONS = 12           # per fresh run (on resume pyabc counts these as extra generations)
@@ -44,7 +44,7 @@ MAX_GENERATIONS = 12           # per fresh run (on resume pyabc counts these as 
 MIN_ACCEPTANCE = 0.01         # stop if acceptance rate falls below this
 MAX_SIMS = 50000              # hard cap on ABM runs per patient
 N_PPC = 256                    # fresh simulations for the posterior predictive check
-N_PRIOR_PC = 200               # simulations from the prior, to flag unreachable observed values before ABC
+N_PRIOR_PC = 600            # simulations from the prior, to flag unreachable observed values before ABC
 N_PROCS = int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count()))
 
 KEYS = ["Cancer_cells", "M1_like", "M2_like", "CD8_Effector", "CD8_Exhausted",
@@ -59,35 +59,58 @@ KEYS = ["Cancer_cells", "M1_like", "M2_like", "CD8_Effector", "CD8_Exhausted",
 # k_PD1_upregulation (ST at noise floor) were swapped for TCD4_Treg_frac and TCD8_div_limit_effector.
 
 PRIOR = {
-    "log10_k_TCD8_rec": (-8, -5),
-    "log10_k_TCD4_rec": (-7.5, -5),         # upper from -5.5 (12.5.26 posterior: 16% weight at upper bound); was (-8,-6) before 9p
-    "TCD4_Treg_frac": (0, 0.5),             # SA: main driver of CD4_Treg (ST 0.38); widened from 0.4 (9p posterior cut off at 0.4)
-    "log10_k_PD1_signaling": (-7, -4),
-    "log10_k_TCD8_killing": (-7, -4.5),     # back in 12.8.26: treatment acts by relieving PD-1 suppression of killing; flat in 12.7.26 posterior
-    "log10_k_terminal_commit": (-7, -4.9),  # progenitor-exhausted -> terminal; mean ~116 d to 1 d (default 5 d, log10 -5.64); lower from -6.5 (12.5.26: 22% weight in slowest 10%)
-    "M1_M2_rec_ratio": (0.5, 1.5),          # new: SA ST 0.10 on M2; also sets initial Mac polarization (default 1.3; BIOKEY_1 M1:M2 = 0.94)
-    "N_Mac_init": (20, 80),                 # new 12.8.26: total Mac stuck at ~35/850 = 0.042 (obs 0.065, ~55 cells); not in SA (k_Mac_rec SA range negligible)
-    "N_tumor_init": (50, 600),              # new 12.8.26: patient-specific initial tumor (same range for all patients; 600 needed for cold tumors in the 12/6 init-count test)
+    # 12/14 (cohortcheck4): the 6 shared parameters (k_TCD8_rec, k_PD1_signaling, k_TCD8_killing, k_terminal_commit,
+    # M1_M2_rec_ratio, f_CD8_tumor_reactive) are commented out here and fixed at cohort-consensus values in FIXED;
+    # the 8 per-patient parameters stay in PRIOR. Uncomment to restore the 14-parameter cohort prior.
+    # 12/14 (cohortcheck5): k_terminal_commit and f_CD8_tumor_reactive back to per-patient (check 4: fixing them cost
+    # B1/B16 (slow commit) and B26/B9/B31 (f_CD8_tumor_reactive ~0.2)); 4 shared remain.
+    # "log10_k_TCD8_rec": (-8, -5),
+    "log10_k_TCD4_rec": (-7.5, -4),        # upper -5 -> -4.5 12/11, -> -4 12/14 (cohortcheck3: 8/12 patients fit better at higher values); was (-8,-6) before 9p
+    "TCD4_Treg_frac": (0, 0.6),             # SA: main driver of CD4_Treg (ST 0.38); 0.5 -> 0.6 12/11 (cohort Treg share of CD4 up to 0.54)
+    # "log10_k_PD1_signaling": (-7, -4),
+    # "log10_k_TCD8_killing": (-7, -4.5),     # back in 12.8.26: treatment acts by relieving PD-1 suppression of killing; flat in 12.7.26 posterior
+    "log10_k_terminal_commit": (-7.5, -4.9),  # progenitor-exhausted -> terminal; lower -7 -> -7.5 12/11 (12.8.26 t=14: 21% weight in slowest 10%)
+    # "log10_M1_M2_rec_ratio": (-0.5, 0.5),   # 12/11: was M1_M2_rec_ratio (0.5, 1.5); now 0.32-3.2 for the cohort (M1:M2 0.3-2.5); also sets initial Mac polarization
+    "N_Mac_init": (20, 150),                # 80 -> 150 12/11 (B8: total Mac 0.24); not in SA yet
+    "N_tumor_init": (50, 650),              # 600 -> 650 12/11 (B9/B26 cancer > 0.9)
+    "N_CD8_init": (10, 100),                # 12/13 from FIXED 25: per-patient initial composition
+    "N_CD4_init": (20, 200),                # 12/13 from FIXED 55: naive CD4 come only from initial seeding (recruits are helper/Treg; B19 CD4_Naive 0.21)
+    # Initial total can exceed the 900-cell grid (~7% of draws): model() returns -1 -> dropped in the prior check,
+    # distance 1e3 in ABC, i.e. the prior is uniform truncated to total <= 900.
+    "f_CD8_tumor_reactive": (0, 1),         # 12/11 from FIXED 0.82 (named how_exhausted until 12/15): per-patient tumor-reactive share of CD8; bystanders cannot exhaust
+    "f_CD8_init_exhausted": (0, 1),         # 12/11 from FIXED 0.5: per-patient exhausted share of initial CD8 (model floor 0.017 at 0.5)
+    "log10_k_TCR_activation": (-7, -4),     # 12/11 from FIXED 10^-5.13; lower end -6 -> -7 vs the 12.5.26 prior (slower activation, more naive: B14/B19)
 }
+# 12/11 cohort prior check (relaxed sharing): per patient = N_tumor_init, N_Mac_init, f_CD8_init_exhausted,
+# k_TCD8_rec, k_TCD4_rec, TCD4_Treg_frac, M1_M2_rec_ratio, f_CD8_tumor_reactive; shared = killing, terminal_commit, PD1_signaling.
 # Cut from 17 to 9 (17-param run: ESS 1000 -> 91 -> 11, posterior ~ prior). Dropped, at params.py defaults:
 # (M1_M2_rec_ratio back in PRIOR since 12.7.26) TCD8_moveProb, TCD8_div_limit_effector, TCD4_death_rate, MDSC_supp_max, f_CD4_init_diff.
+# f_CD4_init_diff was freed for 121526_cohortcheck6 (SA ranked it top for CD4_Naive, ST 0.54) and reverted 12/15:
+# the screen called it shareable (Kruskal p=0.18, smallest between-patient SD 0.071, within-patient SD 0.259 vs prior 0.289),
+# reach fell from 8/12 to 6/12 under H 0.15, and B31/B15 (the patients it was meant to help) got worse. Back to the check 5 config.
 # stemGrowthRate and k_Mac_rec defaults lie outside their former priors -> fixed at prior midpoints below (stemGrowthRate tried free in 120826_priorcheck; fixed again because it trades off with N_tumor_init).
 # progex prior check: cd8_commitment_delay dropped (weak effect, flat 9p posterior) -> params.py default 5 d.
 
 # Parameters dropped from PRIOR whose params.py default lies outside the range the ABC explored:
 # fixed at the earlier BIOKEY_1 posterior median instead (log10 = -6.98; default 1e-5).
 FIXED = {
-    "how_exhausted": 0.82,                  # 12.5.26 posterior median; flat posterior, SA ST at noise floor
-    "k_TCR_activation": 10 ** -5.13,        # 12.5.26 posterior median; flat posterior, SA only affects naive fractions
+    # 12/14 shared across patients, cohort-consensus values from 121326_cohortcheck3 (each patient's 20 nearest
+    # draws pooled with equal weight; checked one at a time against random subsets: no cohort cost)
+    "k_TCD8_killing": 10 ** -5.8,
+    "k_PD1_signaling": 10 ** -5.5,
+    # "k_terminal_commit": 10 ** -5.7,         # mean ~6 d as progenitor-exhausted; per-patient again 12/14 (check 5)
+    "k_TCD8_rec": 10 ** -6.7,
+    "M1_M2_rec_ratio": 1.0,
+    # "f_CD8_tumor_reactive": 0.4,                    # per-patient again 12/14 (check 5)
+    # f_CD8_tumor_reactive (was 0.82, 12.5.26 posterior median) and f_CD8_init_exhausted (was 0.5) moved to PRIOR 12/11
+    # k_TCR_activation (was 10 ** -5.13, 12.5.26 posterior median) moved to PRIOR 12/11
     "k_PDL1_upregulation": 10 ** -6.98,
-    "f_CD8_init_exhausted": 0.5,               # swapped out for f_CD8_rec_primed; never shifted tumor persistence or exhaustion much
     "f_CD8_rec_primed": 0.0,                   # primed recruits did not break the CD8/tumor coupling in testing; off
     "CancerCell_stemGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; default log10 -5.66; shared across patients
     "CancerCell_progGrowthRate": 10 ** -6.5,   # former prior (-7,-6) midpoint; fixed after 9p run (flat posterior, no output effect: progenitors divide <1x in 25 d)
     "k_Mac_rec": 10 ** -9,                     # former prior (-10,-8) midpoint; default log10 -6.6
     # Initial counts fixed at the midpoints of their former prior ranges (barely narrowed in the 20-param run)
-    "N_CD8_init": 25,
-    "N_CD4_init": 55,
+    # N_CD8_init (was 25) and N_CD4_init (was 55) moved to PRIOR 12/13
     "N_MDSC_init": 20,
 }
 

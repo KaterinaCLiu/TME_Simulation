@@ -45,9 +45,11 @@ def main(run_dir, t=None):
     obs = obs.div(obs.sum(axis=1), axis=0)
     obs = obs.sort_values("Cancer_cells")
     prior = pd.read_csv(os.path.join(d, "prior_predictive_simulations.csv"))[KEYS].values
-    post, w, t = load_posterior(d, t)
+    has_post = os.path.exists(os.path.join(d, "abc.db"))   # prior-check-only folders have no posterior
+    post, w, t = load_posterior(d, t) if has_post else (np.empty((0, len(KEYS))), None, None)
 
-    Hp, Hq = hellinger_matrix(obs.values, prior), hellinger_matrix(obs.values, post)
+    Hp = hellinger_matrix(obs.values, prior)
+    Hq = hellinger_matrix(obs.values, post) if has_post else np.full((len(obs), 1), np.nan)
     # percentile of each observed fraction within the prior draws (0 or 100 = outside the range)
     pct = pd.DataFrame({k: [(prior[:, j] < v).mean() * 100 for v in obs[k]] for j, k in enumerate(KEYS)},
                        index=obs.index)

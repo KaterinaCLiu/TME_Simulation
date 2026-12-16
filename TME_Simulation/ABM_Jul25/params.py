@@ -203,7 +203,11 @@ k_terminal_commit       = 1/(5*24*3600)  # 1/sec, rate of terminal commitment on
 exhaustion_threshold_eff = 0.3
 exhaustion_threshold_term = 0.70
 
-how_exhausted = 0.8
+# Tumor-reactive fraction of CD8s (renamed from how_exhausted 12/15/26). Cells without the flag are
+# bystanders: they never upregulate PD-1, so tumor contact cannot exhaust them (agents.py). Daughters
+# inherit the flag. NOTE: it also gates the exhaustion penalty on killing for all CD8s (agents.py:659),
+# so 0 means no PD-1 suppression of killing anywhere.
+f_CD8_tumor_reactive = 0.8
 
 # --- Established-tumor initial conditions (0 = all initial T cells naive, original behaviour) ---
 f_CD8_init_exhausted = 0.0   # fraction of initial CD8s seeded activated + exhausted (level in [threshold_eff, 1])

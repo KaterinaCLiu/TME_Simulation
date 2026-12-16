@@ -81,7 +81,7 @@ PARAM_SPECS = [
     ('TCD8_div_limit_effector',        'centered', 1.0, 2, 20, True),   # ABC prior (2-16)
     ('TCD8_div_limit_memory',          'centered', 1.0, 1, 10, True),
 
-    ('k_TCR_activation',               'log10', -6, -4, None, None, False),     # was ABC prior; fixed at 10^-5.13 in ABC (12.7.26)
+    ('k_TCR_activation',               'log10', -7, -4, None, None, False),     # ABC cohort prior (12/11: -6 -> -7)
     ('k_cytokine_CD8',                 'centered', 1.0, 0.0, None, False),
 
     ('k_hill_MDSC_TCD8',               'centered', 1.0, 1, 6, True),
@@ -93,7 +93,7 @@ PARAM_SPECS = [
 
     # --- CD4 ---
     ('cd4_commitment_delay',           'centered', 1.0, 0.0, None, False),
-    ('TCD4_Treg_frac',                 'explicit', 0.0, 0.5, 0.0, 1.0, False),   # ABC prior (0-0.5)
+    ('TCD4_Treg_frac',                 'explicit', 0.0, 0.6, 0.0, 1.0, False),   # ABC cohort prior (0-0.6)
     ('k_TCD4_div',                     'centered', 1.0, 0.0, None, False),
 
     ('TCD4_k_Th_diff_Treg',            'centered', 1.0, 0.0, None, False),
@@ -116,12 +116,12 @@ PARAM_SPECS = [
 
     # --- Recruitment ---
     ('k_TCD8_rec',                     'log10', -8, -5, None, None, False),     # ABC prior
-    ('k_TCD4_rec',                     'log10', -7.5, -5, None, None, False),   # ABC prior
+    ('k_TCD4_rec',                     'log10', -7.5, -4, None, None, False),   # ABC cohort prior (12/14: upper -> -4)
     ('k_MDSC_rec_base',                'centered', 1.0, 0.0, None, False),
     ('k_MDSC_rec_max',                 'centered', 1.0, 0.0, None, False),
-    ('k_Mac_rec',                      'log10', -10, -8, None, None, False),    # ABC prior
+    ('k_Mac_rec',                      'log10', -9, -6.5, None, None, False),   # 12/13: -10..-8 recruited < 1 Mac per run; fixed at 10^-9 in ABC
 
-    ('M1_M2_rec_ratio',                'explicit', 0.5, 1.5, None, None, False), # ABC prior (old hi_clip=1.0 capped a ratio)
+    ('M1_M2_rec_ratio',                'log10', -0.5, 0.5, None, None, False),  # ABC cohort prior (log10; ratio 0.32-3.2)
 
     # --- PD1 / PDL1 ---
     ('PDL1_baseline_mean',             'explicit', 0.0, 1.0, 0.0, 1.0, False),  # was ABC prior; fixed at default since antigen SA
@@ -135,19 +135,30 @@ PARAM_SPECS = [
     ('k_exhaustion_recovery',          'centered', 1.0, 0.0, None, False),
     ('w_TCR_exhaustion',               'explicit', 0.0, 3.0, None, None, False), # 1 = antigen and PD-1·PD-L1 weighted equally
     ('terminal_kill_factor',           'explicit', 0.05, 1.0, None, None, False),
-    ('k_terminal_commit',              'log10', -7, -4.9, None, None, False),    # ABC prior (mean ~116 d to 1 d as progenitor-exhausted)
+    ('k_terminal_commit',              'log10', -7.5, -4.9, None, None, False),  # ABC cohort prior (12/11: lower -7 -> -7.5)
 
     # Non-overlapping, as in the ABC prior, so eff < term in every sample
     ('exhaustion_threshold_eff',       'explicit', 0.1, 0.35, 0.05, 0.95, False), # ABC prior
     ('exhaustion_threshold_term',      'explicit', 0.4, 0.8, 0.05, 0.95, False),  # ABC prior
 
-    ('how_exhausted',                  'explicit', 0.6, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0.82 in ABC (12.7.26)
+    ('f_CD8_tumor_reactive',           'explicit', 0.0, 1.0, 0.0, 1.0, False),   # ABC cohort prior (0-1); was how_exhausted before 12/15/26
 
     # --- Established-tumor initial conditions ---
-    ('f_CD8_init_exhausted',           'explicit', 0.0, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0.5 in ABC
+    ('f_CD8_init_exhausted',           'explicit', 0.0, 1.0, 0.0, 1.0, False),   # ABC cohort prior (0-1)
     ('f_CD4_init_diff',                'explicit', 0.0, 1.0, 0.0, 1.0, False),   # ABC prior
     ('f_CD8_rec_primed',               'explicit', 0.0, 1.0, 0.0, 1.0, False),   # was ABC prior; fixed at 0 in ABC
+
+    # Initial counts (ABC cohort prior; not in params.py, passed to ABM_Model by run_abm)
+    ('N_tumor_init',                   'explicit', 50, 650, None, None, True),
+    ('N_CD8_init',                     'explicit', 10, 100, None, None, True),
+    ('N_CD4_init',                     'explicit', 20, 200, None, None, True),
+    ('N_Mac_init',                     'explicit', 20, 150, None, None, True),
 ]
+
+# Initial-count parameters -> ABM_Model keyword (they override the scenario's counts in run_abm)
+INIT_COUNTS = {'N_tumor_init': 'initial_tumor_cells', 'N_CD8_init': 'initial_CD8Tcells',
+               'N_CD4_init': 'initial_CD4Tcells', 'N_Mac_init': 'initial_macrophages'}
+N_MDSC_INIT = 20   # fixed, as in the ABC (abc_smc_tme.py FIXED); the 'standard' scenario has 10
 
 def build_problem(param_specs=PARAM_SPECS):
     """
@@ -162,14 +173,14 @@ def build_problem(param_specs=PARAM_SPECS):
         name = spec[0]
         range_type = spec[1]
 
-        if not hasattr(P, name):
+        if not hasattr(P, name) and name not in INIT_COUNTS:
             warnings.warn(
                 f"params.py has no attribute '{name}' "
                 f"— skipping parameter."
             )
             continue
 
-        val = float(getattr(P, name))
+        val = float(getattr(P, name, 0.0))   # initial counts have no params.py value (explicit bounds only)
 
         # --------------------------------------------------
         # Relative to current params.py value
@@ -358,15 +369,20 @@ def run_abm(param_set: dict, n_replicates: int = 3, seed_offset: int = 0) -> dic
             # Pull scenario config
             scenario_cfg = DEFAULT_SCENARIOS['standard']
 
+            # Initial counts: scenario defaults, overridden by sampled N_*_init. If the total exceeds the
+            # grid, trim the tumor to fit (a failed run would be NaN and drop the whole statistic from Sobol).
+            init = {kw: scenario_cfg[kw] for kw in INIT_COUNTS.values()}
+            init.update({kw: int(round(param_set[k])) for k, kw in INIT_COUNTS.items() if k in param_set})
+            capacity = scenario_cfg['width'] * scenario_cfg['height']
+            others = sum(v for kw, v in init.items() if kw != 'initial_tumor_cells') + N_MDSC_INIT
+            init['initial_tumor_cells'] = min(init['initial_tumor_cells'], capacity - others)
+
             # Instantiate and run model directly
             model = ABM_Model(
                 width=scenario_cfg['width'],
                 height=scenario_cfg['height'],
-                initial_tumor_cells=scenario_cfg['initial_tumor_cells'],
-                initial_CD8Tcells=scenario_cfg['initial_CD8Tcells'],
-                initial_CD4Tcells=scenario_cfg['initial_CD4Tcells'],
-                initial_macrophages=scenario_cfg['initial_macrophages'],
-                initial_MDSC=scenario_cfg['initial_MDSC']
+                initial_MDSC=N_MDSC_INIT,
+                **init
             )
 
             tumor_elimination_step = np.nan

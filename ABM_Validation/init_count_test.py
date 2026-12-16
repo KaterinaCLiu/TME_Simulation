@@ -5,7 +5,7 @@ B = "/athena/cayuga_0014/scratch/kch4018/abm-files/ABM_Validation/"
 sys.path.insert(0, B)
 import abc_smc_tme as M
 
-MED = {"how_exhausted": 0.8208, "log10_k_TCD8_rec": -6.5615, "log10_k_TCD4_rec": -6.0745,
+MED = {"f_CD8_tumor_reactive": 0.8208, "log10_k_TCD8_rec": -6.5615, "log10_k_TCD4_rec": -6.0745,
        "log10_k_TCR_activation": -5.1333, "TCD4_Treg_frac": 0.3206, "log10_k_PD1_signaling": -5.4339,
        "log10_k_TCD8_killing": -6.0300, "log10_k_terminal_commit": -6.0984}
 #            tumor CD8 CD4 Mac MDSC f_exh

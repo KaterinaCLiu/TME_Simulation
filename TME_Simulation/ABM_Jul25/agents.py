@@ -285,7 +285,7 @@ class CD8TCell(Agent):
         # 4) Mark as alive
         self.alive = True
         self.can_exhaust = False
-        if random.random() < P.how_exhausted:
+        if random.random() < P.f_CD8_tumor_reactive:
             self.can_exhaust = True
         self.primed = False   # exhaustion-primed recruit (TCF1+ PD-1+ progenitor from draining lymph node)
 
@@ -656,7 +656,7 @@ class CD8TCell(Agent):
         # Expected kills this step (rate x timestep); converted to a probability below
         p_kill = P.k_TCD8_killing * self.model.timestep * (frac_CD8 * (1.0 - P.MDSC_supp_max * H_MDSC))
 
-        if P.how_exhausted > 0:
+        if P.f_CD8_tumor_reactive > 0:
             p_kill *= (1-H_PD1)
 
         if (self.diff_state == CD8DiffState.CD8TACTIVATED
